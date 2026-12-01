@@ -1,0 +1,119 @@
+# The hand-written half of the gem. sig/rasket/generated.rbs holds the resources and the types.
+module Rasket
+  VERSION: String
+
+  class Error < StandardError
+  end
+
+  class RateLimit
+    attr_reader limit: Integer
+    attr_reader remaining: Integer
+    attr_reader reset_seconds: Integer
+    attr_reader retry_after_seconds: Integer?
+    def initialize: (limit: Integer, remaining: Integer, reset_seconds: Integer, retry_after_seconds: Integer?) -> void
+  end
+
+  class ValidationIssue
+    attr_reader path: String
+    attr_reader message: String
+    def initialize: (path: String, message: String) -> void
+  end
+
+  class SandboxRefusal
+    attr_reader recipient: String
+    attr_reader region: String
+    attr_reader allowed: Array[String]
+    def initialize: (recipient: String, region: String, allowed: Array[String]) -> void
+  end
+
+  class NextStepRefusal
+    attr_reader next_step: String
+    def initialize: (next_step: String) -> void
+  end
+
+  class EmailCheckResult
+    attr_reader code: String
+    attr_reader status: String
+    attr_reader title: String
+    attr_reader message: String
+    attr_reader block_id: String?
+    def initialize: (code: String, status: String, title: String, message: String, block_id: String?) -> void
+  end
+
+  class ChecksRefusal
+    attr_reader checks: Array[EmailCheckResult]
+    def initialize: (checks: Array[EmailCheckResult]) -> void
+  end
+
+  type error_details = SandboxRefusal | NextStepRefusal | ChecksRefusal
+
+  class ApiError < Error
+    UNKNOWN_ERROR: String
+    attr_reader status_code: Integer
+    attr_reader name: String
+    attr_reader source: (:server | :client)
+    attr_reader code: Integer?
+    attr_reader errors: Array[ValidationIssue]?
+    attr_reader claimable: bool?
+    attr_reader details: error_details?
+    attr_reader request_id: String?
+    attr_reader rate_limit: RateLimit?
+    def initialize: (status_code: Integer, name: String, message: String, source: (:server | :client), ?code: Integer?, ?errors: Array[ValidationIssue]?, ?claimable: bool?, ?details: error_details?, ?request_id: String?, ?rate_limit: RateLimit?) -> void
+  end
+
+  class ConnectionError < Error
+    attr_reader reason: (:network | :timeout)
+    def initialize: ((:network | :timeout) reason, String message) -> void
+  end
+
+  class WebhookVerificationError < Error
+    attr_reader reason: Symbol
+    def initialize: (Symbol reason, String message) -> void
+  end
+
+  class Response[T]
+    attr_reader body: T
+    attr_reader rate_limit: RateLimit?
+    attr_reader request_id: String?
+    attr_reader idempotent_replayed: bool
+    attr_reader etag: String?
+    def initialize: (body: T, rate_limit: RateLimit?, request_id: String?, idempotent_replayed: bool, etag: String?) -> void
+  end
+
+  class TransportResponse
+    attr_reader status: Integer
+    attr_reader headers: Hash[String, String]
+    attr_reader body: String
+    def initialize: (status: Integer, headers: Hash[String, String], body: String) -> void
+  end
+
+  interface _Transport
+    def call: (String method, String url, Hash[String, String] headers, String? body, Float timeout) -> TransportResponse
+  end
+
+  class NetHttpTransport
+    include _Transport
+  end
+
+  class HttpClient
+    DEFAULT_BASE_URL: String
+    MIN_IDEMPOTENCY_KEY: Integer
+    MAX_IDEMPOTENCY_KEY: Integer
+    def initialize: (api_key: String, ?base_url: String?, ?user_agent: String?, ?timeout: Numeric, ?retry_attempts: Integer, ?retry_min_delay: Numeric, ?retry_max_delay: Numeric, ?transport: _Transport?, ?sleep: ^(Float) -> void | nil, ?random: ^() -> Float | nil) -> void
+    def self.utf16_length: (String value) -> Integer
+    def self.assert_idempotency_key: (String key) -> void
+    def self.segment: (_ToS value) -> String
+    def self.paginate: (Hash[Symbol, untyped]? query, String mode) { (Hash[Symbol, untyped]) -> Response[untyped] } -> Enumerator[untyped, void]
+    def request: (String method, String path, ?query: Hash[Symbol, untyped]?, ?body: untyped, ?has_body: bool, ?file_fields: Array[String]?, ?idempotent: bool, ?idempotency_key: String?, ?timeout: Numeric?) -> Response[untyped]
+  end
+
+  module Webhooks
+    REPLAY_TOLERANCE_SECONDS: Integer
+    def self.verify: (String raw_body, Hash[untyped, untyped] headers, String secret, ?now: Time?, ?tolerance_seconds: Integer) -> untyped
+  end
+
+  class Client
+    include ClientResources
+    def initialize: (api_key: String, ?base_url: String?, ?user_agent: String?, ?timeout: Numeric, ?retry_attempts: Integer, ?retry_min_delay: Numeric, ?retry_max_delay: Numeric, ?transport: _Transport?, ?sleep: ^(Float) -> void | nil, ?random: ^() -> Float | nil) -> void
+  end
+end

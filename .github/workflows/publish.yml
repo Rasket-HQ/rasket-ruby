@@ -1,0 +1,78 @@
+# Publishes the rasket gem to RubyGems.org (ADR 0199). This file is written by
+# scripts/sdk-mirror/export.mjs in the Rasket repository; an edit made here is gone on the next
+# export.
+#
+# A tag v<Rasket::VERSION> on main publishes it. RubyGems.org trusts this repository, this file and
+# the `rubygems` environment (trusted publishing): the run's OIDC token is the only credential, and
+# the environment waits for the owner's approval.
+name: publish
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: The tagged commit is on main
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME points at a commit that is not on main."
+            exit 1
+          fi
+      - name: The tag, the version and the changelog agree
+        run: |
+          version="$(sed -n 's/^  VERSION = "\(.*\)"$/\1/p' lib/rasket/version.rb)"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME, but lib/rasket/version.rb says $version."
+            exit 1
+          fi
+          escaped="$(printf '%s' "$version" | sed 's/[.]/\\./g')"
+          if ! grep -Eq "^## ${escaped}( |$)" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no '## $version' heading."
+            exit 1
+          fi
+      - uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1.338.0
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+      - run: bundle exec rake test
+      - run: bundle exec rbs -I sig validate
+      - run: gem build rasket.gemspec --output "rasket-${GITHUB_REF_NAME#v}.gem"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rasket-ruby-gem
+          path: "*.gem"
+          if-no-files-found: error
+
+  publish:
+    name: publish
+    needs: [build]
+    runs-on: ubuntu-latest
+    environment: rubygems
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: rasket-ruby-gem
+          path: gem
+      - uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1.338.0
+        with:
+          ruby-version: "3.4"
+      - uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
+      - run: gem push gem/*.gem
